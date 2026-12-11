@@ -2,18 +2,29 @@
 //! each transform that has its own, and starting or stopping a meeting
 //! transcript, plus Esc (registered only while recording) to cancel. The
 //! handler only forwards events to the dictation task or the meeting; it may
-//! run on the main thread, which registering a shortcut blocks on.
+//! run on the main thread, which registering a shortcut blocks on. A modifier
+//! key on its own goes through `lone` instead.
 
 use std::str::FromStr;
 use std::sync::Mutex;
 
 use tauri::{AppHandle, Manager};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutEvent, ShortcutState};
 use voice_core::Settings;
 
 use crate::dictation::{Dictation, Input, Mode};
 use crate::error::{AppError, AppResult};
+use crate::lone::Lone;
+#[cfg(target_os = "macos")]
+use crate::lone::Press;
 use crate::{gnome, meeting};
+
+/// What's pressed: a shortcut the OS can register, or modifier keys alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Key {
+    Shortcut(Shortcut),
+    Lone(Lone),
+}
 
 /// What a hotkey does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +38,7 @@ pub enum Action {
 #[derive(Default)]
 pub struct Hotkey {
     /// The registered shortcuts and what each starts.
-    current: Mutex<Vec<(Shortcut, Action)>>,
+    current: Mutex<Vec<(Key, Action)>>,
     /// Why a configured hotkey couldn't be registered, for the UI.
     pub error: Mutex<Option<String>>,
 }
@@ -41,6 +52,14 @@ pub fn parse(accelerator: &str) -> AppResult<Shortcut> {
         eprintln!("{accelerator}: {e}");
         AppError::Invalid(format!("“{accelerator}” isn't a shortcut Yammer can use. Pick another."))
     })
+}
+
+/// The modifiers held down while pressing `accelerator`.
+pub fn modifiers(accelerator: &str) -> Modifiers {
+    match Lone::parse(accelerator) {
+        Some(lone) => lone.modifiers(),
+        None => parse(accelerator).map_or(Modifiers::empty(), |s| s.mods),
+    }
 }
 
 /// A configured hotkey: its accelerator, what it starts, and its name in errors.
@@ -78,7 +97,14 @@ pub fn on_event(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         }
         return;
     }
-    let action = app.state::<Hotkey>().current.lock().unwrap().iter().find(|(s, _)| s == shortcut).map(|(_, a)| a.clone());
+    let action = app
+        .state::<Hotkey>()
+        .current
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(k, _)| *k == Key::Shortcut(*shortcut))
+        .map(|(_, a)| a.clone());
     match (action, event.state) {
         (Some(Action::Dictation(mode)), ShortcutState::Pressed) => dictation.send(Input::Down(mode)),
         (Some(Action::Dictation(mode)), ShortcutState::Released) => dictation.send(Input::Up(mode)),
@@ -87,20 +113,37 @@ pub fn on_event(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
     }
 }
 
-/// The shortcut each binding means, refusing the same one twice.
-fn parse_all(list: &[Binding]) -> AppResult<Vec<Shortcut>> {
-    let mut shortcuts: Vec<Shortcut> = Vec::new();
+#[cfg(target_os = "macos")]
+pub fn on_lone(app: &AppHandle, key: Lone, press: Press) {
+    let action = app.state::<Hotkey>().current.lock().unwrap().iter().find(|(k, _)| *k == Key::Lone(key)).map(|(_, a)| a.clone());
+    let dictation = app.state::<Dictation>();
+    match (action, press) {
+        (Some(Action::Dictation(mode)), Press::Down) => dictation.send(Input::Down(mode)),
+        (Some(Action::Dictation(mode)), Press::Up) => dictation.send(Input::Up(mode)),
+        (Some(Action::Dictation(mode)), Press::CalledOff) => dictation.send(Input::CallOff(mode)),
+        // As it's let go, when it's sure not to be the start of a shortcut.
+        (Some(Action::Meeting), Press::Up) => meeting::toggle(app),
+        _ => {}
+    }
+}
+
+/// The key each binding means, refusing the same one twice.
+fn parse_all(list: &[Binding]) -> AppResult<Vec<Key>> {
+    let mut keys: Vec<Key> = Vec::new();
     for b in list {
-        let shortcut = parse(&b.accelerator)?;
-        if let Some(j) = shortcuts.iter().position(|s| *s == shortcut) {
+        let key = match Lone::parse(&b.accelerator) {
+            Some(lone) => Key::Lone(lone),
+            None => Key::Shortcut(parse(&b.accelerator)?),
+        };
+        if let Some(j) = keys.iter().position(|k| *k == key) {
             return Err(AppError::Invalid(format!("{} is already the hotkey for {}.", display(&b.accelerator), list[j].name)));
         }
-        if shortcut == escape() {
+        if key == Key::Shortcut(escape()) {
             return Err(AppError::Invalid("Esc cancels a dictation, so it can't be a hotkey.".into()));
         }
-        shortcuts.push(shortcut);
+        keys.push(key);
     }
-    Ok(shortcuts)
+    Ok(keys)
 }
 
 /// Make `settings`' hotkeys the registered ones, replacing the previous set.
@@ -109,21 +152,30 @@ pub fn register(app: &AppHandle, settings: &Settings) -> AppResult<()> {
     let list = bindings(settings);
     let state = app.state::<Hotkey>();
     let mut current = state.current.lock().unwrap();
-    for (old, _) in current.drain(..) {
-        let _ = app.global_shortcut().unregister(old);
-    }
-    let result = parse_all(&list).and_then(|shortcuts| {
+    release(app, &mut current);
+    let result = parse_all(&list).and_then(|keys| {
         if gnome::available() {
-            let entries: Vec<_> = list.iter().zip(&shortcuts).map(|(b, s)| (s, &b.action)).collect();
+            let entries: Vec<_> = list
+                .iter()
+                .zip(&keys)
+                .filter_map(|(b, k)| match k {
+                    Key::Shortcut(s) => Some((s, &b.action)),
+                    Key::Lone(_) => None,
+                })
+                .collect();
             gnome::bind(&entries)
                 .map_err(AppError::because("Couldn't add the hotkeys as GNOME shortcuts. Check that GNOME Settings works, then try again."))?;
-            current.extend(shortcuts.into_iter().zip(list.iter().map(|b| b.action.clone())));
+            current.extend(keys.into_iter().zip(list.iter().map(|b| b.action.clone())));
             return Ok(());
         }
         let mut first_error = None;
-        for (shortcut, b) in shortcuts.into_iter().zip(&list) {
+        for (key, b) in keys.into_iter().zip(&list) {
+            let Key::Shortcut(shortcut) = key else {
+                current.push((key, b.action.clone()));
+                continue;
+            };
             match app.global_shortcut().register(shortcut) {
-                Ok(()) => current.push((shortcut, b.action.clone())),
+                Ok(()) => current.push((key, b.action.clone())),
                 Err(e) => {
                     first_error.get_or_insert_with(|| {
                         AppError::Invalid(format!(
@@ -135,10 +187,65 @@ pub fn register(app: &AppHandle, settings: &Settings) -> AppResult<()> {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        {
+            let lone = lone_keys(&current);
+            if !lone.is_empty() && !crate::lone::listen(app, lone) {
+                current.retain(|(k, _)| matches!(k, Key::Shortcut(_)));
+                first_error.get_or_insert_with(|| {
+                    AppError::Invalid(
+                        "To use Fn or other modifier keys as a hotkey, turn on Yammer in System Settings → Privacy & Security → Accessibility."
+                            .into(),
+                    )
+                });
+            }
+        }
         first_error.map_or(Ok(()), Err)
     });
     *state.error.lock().unwrap() = result.as_ref().err().map(|e| e.to_string());
     result
+}
+
+/// Stop listening for the registered hotkeys.
+fn release(app: &AppHandle, current: &mut Vec<(Key, Action)>) {
+    for (old, _) in current.drain(..) {
+        if let Key::Shortcut(s) = old {
+            let _ = app.global_shortcut().unregister(s);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    crate::lone::listen(app, vec![]);
+}
+
+#[cfg(target_os = "macos")]
+fn lone_keys(current: &[(Key, Action)]) -> Vec<Lone> {
+    current
+        .iter()
+        .filter_map(|(k, _)| match k {
+            Key::Lone(k) => Some(*k),
+            Key::Shortcut(_) => None,
+        })
+        .collect()
+}
+
+/// Yammer started without Accessibility, which a lone key needs: register it
+/// once the user turns that on.
+#[cfg(target_os = "macos")]
+pub fn register_once_trusted(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        let settings = app.state::<crate::state::AppState>().settings();
+        if !bindings(&settings).iter().any(|b| Lone::parse(&b.accelerator).is_some()) {
+            return;
+        }
+        if crate::platform::accessibility_trusted() {
+            if let Err(e) = register(&app, &settings) {
+                eprintln!("{e}");
+            }
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    });
 }
 
 /// Whether `a` and `b` ask for the same hotkeys, so nothing needs re-registering.
@@ -152,9 +259,7 @@ pub fn suspend(app: &AppHandle, suspended: bool, settings: &Settings) -> AppResu
     if suspended && gnome::available() {
         gnome::unbind().map_err(AppError::Invalid)
     } else if suspended {
-        for (old, _) in app.state::<Hotkey>().current.lock().unwrap().drain(..) {
-            let _ = app.global_shortcut().unregister(old);
-        }
+        release(app, &mut app.state::<Hotkey>().current.lock().unwrap());
         Ok(())
     } else {
         register(app, settings)
@@ -177,6 +282,9 @@ pub fn set_escape(app: &AppHandle, on: bool) {
 
 /// "CommandOrControl+Shift+Space" → "Ctrl+Shift+Space" (or "⌘⇧Space" on macOS).
 pub fn display(accelerator: &str) -> String {
+    if let Some(label) = Lone::label(accelerator) {
+        return label.into();
+    }
     let mac = cfg!(target_os = "macos");
     let parts: Vec<String> = accelerator
         .split('+')
@@ -211,6 +319,17 @@ mod tests {
         assert!(parse(voice_core::settings::default_hotkey()).is_ok());
         assert!(parse("Alt+F9").is_ok());
         assert!(parse("Nope+Nope").is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn takes_one_key_alone() {
+        let s = Settings { hotkey: "Fn".into(), edit_hotkey: "AltRight".into(), ..Settings::default() };
+        assert!(parse_all(&bindings(&s)).is_ok());
+        assert_eq!((display("Fn"), display("AltRight")), ("Fn".into(), "Right ⌥".into()));
+        assert_eq!(modifiers("AltRight"), Modifiers::ALT);
+        let twice = Settings { edit_hotkey: "Fn".into(), ..s };
+        assert!(parse_all(&bindings(&twice)).is_err());
     }
 
     #[test]

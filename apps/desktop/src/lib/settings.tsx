@@ -1,6 +1,7 @@
 // The settings window's shared state: settings (saved through Rust on every
 // change), which API keys are stored, and a toast for errors.
 
+import { WarningCircle } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import * as React from "react";
 
@@ -96,12 +97,12 @@ export function SettingsProvider({ initial, children }: { initial: Settings; chi
             exit={{ opacity: 0, y: 4, scale: 0.98 }}
             transition={smooth}
             className={
-              // On a phone, above the dock.
-              `fixed right-4 ${isAndroid ? "bottom-24" : "bottom-4"} z-50 max-w-sm rounded-lg border px-3.5 py-2.5 text-sm wrap-anywhere shadow-lg ` +
-              (toastState.tone === "error" ? "border-destructive/30 bg-card text-destructive" : "bg-card")
+              // Raised dark grey in both themes, so it stands out from the page. On a phone, above the dock.
+              `fixed right-4 ${isAndroid ? "bottom-24" : "bottom-4"} z-50 flex max-w-sm items-start gap-2.5 rounded-lg border border-white/10 bg-[oklch(0.29_0.008_215)] px-4 py-3 text-sm wrap-anywhere text-white/90 shadow-xl`
             }
           >
-            {toastState.message}
+            {toastState.tone === "error" && <WarningCircle aria-hidden className="size-5 shrink-0 text-red-400" />}
+            <span className="min-w-0">{toastState.message}</span>
           </motion.div>
         )}
       </AnimatePresence>
