@@ -15,6 +15,20 @@ release's section as the GitHub release notes (which "Upgrade now" shows too).
   stops if that heading is missing. The app never shows Unreleased.
 -->
 
+## Unreleased
+
+### New
+
+- On a Mac, a hotkey can now be Fn, or one ⌘, ⌥, ⌃ or ⇧ key by itself, or a few of them together.
+
+### Improved
+
+- Hotkeys are now made of modifier keys, Space and F-keys only, so a new one never takes over a letter or number you type.
+
+### Fixed
+
+- On a Mac, the Fn key now works when you're choosing a hotkey.
+
 ## 0.11.0 — 2026-11-24
 
 ### New

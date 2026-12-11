@@ -20,6 +20,8 @@ mod focus;
 mod gnome;
 #[cfg(desktop)]
 mod hotkey;
+#[cfg(desktop)]
+mod lone;
 mod meeting;
 #[cfg(desktop)]
 mod mute;
@@ -183,7 +185,11 @@ pub fn run() {
             tray::create(app.handle(), &settings)?;
             if let Err(e) = hotkey::register(app.handle(), &settings) {
                 eprintln!("{e}");
+                #[cfg(target_os = "macos")]
+                hotkey::register_once_trusted(app.handle());
             }
+            #[cfg(target_os = "macos")]
+            lone::watch_fn(app.handle());
             commands::preload(app.handle());
 
             // The UI draws its own title bar. macOS keeps its traffic lights over the content
