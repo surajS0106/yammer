@@ -1,17 +1,13 @@
-// Click, then press the new hotkey. Every global hotkey is released while
-// listening, so pressing one here doesn't start a dictation. It's made of
-// modifiers with Space or an F-key, or (on macOS) of modifiers alone, taken as
-// they're let go. Letters, numbers and every other key are refused, so a hotkey
-// never gets in the way of typing. A shortcut the OS already uses is refused
-// with the reason (see lib/reserved-hotkeys.ts). An optional hotkey (`onClear`)
-// can be unset.
+// Click, then press the new shortcut. Every global hotkey is released while
+// listening, so pressing one here doesn't start a dictation. The keys show as
+// they're held, and a shortcut the OS already uses is refused with the reason
+// (see lib/reserved-hotkeys.ts). An optional hotkey (`onClear`) can be unset.
 
 import * as React from "react";
 
 import { Button, Hotkey, Kbd } from "@/components/ui";
 import { reservedBy, systemName } from "@/lib/reserved-hotkeys";
-import { useSettings } from "@/lib/settings";
-import { api, on } from "@/lib/tauri";
+import { api } from "@/lib/tauri";
 import { cn, hotkeyParts, isMac } from "@/lib/utils";
 
 const MODIFIER_CODES = new Set([
@@ -37,8 +33,7 @@ function modifiers(e: KeyboardEvent): string[] {
   return mods;
 }
 
-/** The only keys a hotkey can have besides modifiers. */
-const KEY = /^(Space|F\d{1,2})$/;
+const MODIFIER_HINT = isMac ? "⌘, ⌥, ⌃ or ⇧" : "Ctrl, Alt, Shift or Win";
 
 /** "⌘ ⇧ Space", for messages. */
 const spoken = (accelerator: string) => hotkeyParts(accelerator).join(" ");
@@ -58,21 +53,16 @@ export function HotkeyRecorder({
   onClear?: () => void;
   align?: "end" | "center";
 }) {
-  const { toast } = useSettings();
   const [listening, setListening] = React.useState(false);
   /** What's held right now: modifiers, plus the key when the combination is refused. */
   const [held, setHeld] = React.useState<string[]>([]);
+  /** Why the last press wasn't taken. Stays after listening ends, until the next try. */
+  const [problem, setProblem] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!listening) return;
     let done = false;
     let mods: string[] = [];
-    /** Fn is down (macOS). */
-    let fn = false;
-    /** The modifiers held, if nothing else has been pressed with them: the hotkey, if they're let go that way. */
-    let alone: string | null = null;
-    /** Another key was pressed, so letting go of the modifiers means nothing. */
-    let spoiled = false;
     void api.hotkeySuspend(true);
     const finish = async (next: string | null) => {
       if (done) return;
@@ -85,69 +75,40 @@ export function HotkeyRecorder({
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      if (e.repeat) return;
       mods = modifiers(e);
       if (e.key === "Escape" && mods.length === 0) return void finish(null);
       if (MODIFIER_CODES.has(e.code)) {
-        onHeld(e.code);
+        setHeld(mods);
         return;
       }
-      alone = null;
-      spoiled = mods.length > 0 || fn;
-      if (!KEY.test(e.code)) {
-        return toast(`Oops, ${spoken([...(fn ? ["Fn"] : []), ...mods, e.code].join("+"))} won’t work here. Try another!`);
-      }
-      if (fn && e.code === "Space") return toast("Oops, Fn and Space won’t work together. Try another!");
       const acc = [...mods, e.code].join("+");
-      // Space alone would stop you typing spaces anywhere.
-      if (acc === "Space") return toast(`Oops, Space needs a key like ${isMac ? "⌥" : "Ctrl"} with it. Try another!`);
       setHeld(acc.split("+"));
-      const owner = reservedBy(acc);
-      if (owner) return toast(`Oops, ${spoken(acc)} is already used for ${owner}. Try another!`);
-      void finish(acc);
-    };
-    /** A modifier went down; `code` is its key. */
-    const onHeld = (code: string) => {
-      const all = fn ? ["Fn", ...mods] : mods;
-      setHeld(all);
-      // One key alone is that key (Right ⌥); a few can be on either side.
-      if (isMac && !spoiled) alone = all.length === 1 ? code : all.join("+");
-    };
-    /** A modifier was let go. */
-    const onLetGo = () => {
-      if (alone) {
-        return void finish(alone);
+      // A bare letter would fire every time you type it.
+      if (mods.length === 0 && !/^F\d{1,2}$/.test(e.code)) {
+        return setProblem(`A single key would fire every time you type it. Hold ${MODIFIER_HINT} with it.`);
       }
-      if (mods.length === 0 && !fn) spoiled = false;
-      setHeld(fn ? ["Fn", ...mods] : mods);
+      const owner = reservedBy(acc);
+      if (owner) return setProblem(`${spoken(acc)} is already ${systemName}'s shortcut for ${owner}. Try another.`);
+      setProblem(null);
+      void finish(acc);
     };
     const onKeyUp = (e: KeyboardEvent) => {
       mods = modifiers(e);
-      if (MODIFIER_CODES.has(e.code)) onLetGo();
-    };
-    const onFn = (down: boolean) => {
-      if (done || down === fn) return;
-      fn = down;
-      if (down) onHeld("Fn");
-      else onLetGo();
+      setHeld(mods);
     };
     // The OS acts on its own shortcuts (⌘Space, ⌘Tab, Win+L) before the window
     // sees the key, usually by taking focus. Modifiers still held means that's what happened.
     const onBlur = () => {
-      // Letting go of Fn can open the emoji picker, which takes focus.
-      if (alone === "Fn") return void finish("Fn");
-      if (mods.length) toast(`Oops, ${systemName} already uses that one. Try another!`);
+      if (mods.length) setProblem(`${spoken(mods.join("+"))} + that key is a shortcut ${systemName} keeps for itself, so Yammer can't use it. Try another.`);
       void finish(null);
     };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("keyup", onKeyUp, true);
     window.addEventListener("blur", onBlur);
-    const unlistenFn = on.fnKey(onFn);
     return () => {
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("keyup", onKeyUp, true);
       window.removeEventListener("blur", onBlur);
-      void unlistenFn.then((f) => f());
       void finish(null);
     };
     // onChange is stable enough for one listening session.
@@ -155,6 +116,7 @@ export function HotkeyRecorder({
   }, [listening]);
 
   const start = () => {
+    setProblem(null);
     setListening(true);
   };
 
@@ -164,14 +126,17 @@ export function HotkeyRecorder({
         {listening ? (
           <span
             aria-live="polite"
-            className="flex h-8 items-center gap-1.5 rounded-md border border-primary/40 bg-primary/5 px-2.5 text-xs text-muted-foreground"
+            className={cn(
+              "flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs text-muted-foreground transition-colors",
+              problem ? "border-destructive/40 bg-destructive/5" : "border-primary/40 bg-primary/5",
+            )}
           >
             {held.length ? (
               <>
                 {hotkeyParts(held.join("+")).map((part, i) => (
                   <Kbd key={i}>{part}</Kbd>
                 ))}
-                {held.every((k) => ["CommandOrControl", "Control", "Super", "Alt", "Shift", "Fn"].includes(k)) && (
+                {held.every((k) => ["CommandOrControl", "Control", "Super", "Alt", "Shift"].includes(k)) && (
                   <Kbd className="border-dashed text-muted-foreground">…</Kbd>
                 )}
               </>
@@ -197,9 +162,9 @@ export function HotkeyRecorder({
           </Button>
         )}
       </div>
-      {/^Fn\b/.test(value) && !listening && (
-        <p className="max-w-72 text-xs leading-relaxed text-muted-foreground">
-          If Fn also opens emoji or switches language, set “Press 🌐 key to” to Do Nothing in System Settings → Keyboard.
+      {problem && (
+        <p role="alert" className="max-w-72 text-xs leading-relaxed text-destructive">
+          {problem}
         </p>
       )}
     </div>

@@ -10,23 +10,10 @@ export const isAndroid = navigator.userAgent.includes("Android");
 /** What copy calls the device: "Kept on this computer." */
 export const deviceName = isAndroid ? "phone" : "computer";
 
-/** A modifier key that's a hotkey by itself (src-tauri's lone.rs, macOS only). */
-const loneKeys: Record<string, string> = {
-  ControlLeft: "Left ⌃",
-  ControlRight: "Right ⌃",
-  AltLeft: "Left ⌥",
-  AltRight: "Right ⌥",
-  MetaLeft: "Left ⌘",
-  MetaRight: "Right ⌘",
-  ShiftLeft: "Left ⇧",
-  ShiftRight: "Right ⇧",
-};
-
 /** "CommandOrControl+Shift+Space" → ["Ctrl", "Shift", "Space"] (⌘ ⇧ on macOS). */
 export function hotkeyParts(accelerator: string): string[] {
   return accelerator.split("+").map((part) => {
     const p = part.trim();
-    if (loneKeys[p]) return loneKeys[p];
     switch (p.toLowerCase()) {
       case "commandorcontrol":
       case "cmdorctrl":

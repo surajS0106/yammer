@@ -452,8 +452,6 @@ export const on = {
   /** An entry was transcribed again. */
   historyUpdated: (f: (entry: HistoryEntry) => void): Promise<UnlistenFn> =>
     listen<HistoryEntry>("history-updated", (e) => f(e.payload)),
-  /** Fn going down (true) or up in Yammer's window, on macOS: the webview doesn't report it. */
-  fnKey: (f: (down: boolean) => void): Promise<UnlistenFn> => listen<boolean>("fn-key", (e) => f(e.payload)),
   settingsChanged: (f: (s: Settings) => void): Promise<UnlistenFn> => listen<Settings>("settings-changed", (e) => f(e.payload)),
   /** Where the cursor is over the overlay window (CSS px), or null when it's off it. */
   overlayCursor: (f: (p: { x: number; y: number } | null) => void): Promise<UnlistenFn> =>

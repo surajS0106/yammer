@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
+use tauri_plugin_global_shortcut::Modifiers;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use voice_core::history::Entry;
 use voice_core::{audio, echo, Settings};
@@ -51,9 +52,6 @@ pub enum Input {
     /// A hotkey went down / up.
     Down(Mode),
     Up(Mode),
-    /// The hotkey turned out to be part of another app's shortcut: forget it (lone.rs).
-    #[cfg(target_os = "macos")]
-    CallOff(Mode),
     /// Start or stop without hold semantics (tray menu, `--toggle`).
     Toggle(Mode),
     /// Esc while recording: discard.
@@ -147,16 +145,6 @@ impl Controller {
                     } else {
                         self.finish();
                     }
-                }
-            }
-            #[cfg(target_os = "macos")]
-            Input::CallOff(mode) => {
-                if self.key_down.as_ref() == Some(&mode) {
-                    self.key_down = None;
-                }
-                let ours = matches!(&self.phase, Phase::Recording { latched: false, mode: recording, .. } if *recording == mode);
-                if ours && self.discard() {
-                    overlay::hide(&self.app);
                 }
             }
             Input::Toggle(mode) => match self.phase {
@@ -265,7 +253,7 @@ impl Controller {
     /// Copy the selection an edit will rewrite, while the user speaks. With
     /// nothing selected, the recording is stopped straight away.
     fn copy_selection(&self, session: u64, settings: &Settings) -> Selection {
-        let held = hotkey::modifiers(&settings.edit_hotkey);
+        let held = hotkey::parse(&settings.edit_hotkey).map_or(Modifiers::empty(), |s| s.mods);
         let (app, tx) = (self.app.clone(), self.tx.clone());
         tauri::async_runtime::spawn(async move {
             let result = tauri::async_runtime::spawn_blocking(move || paste::copy_selection(&app, held)).await.map_err(join_err).and_then(|r| r);
