@@ -17,7 +17,7 @@ from the desktop app's CHANGELOG.md.
   shows Unreleased.
 -->
 
-## Unreleased
+## 0.12.0 — 2026-12-14
 
 ### New
 
