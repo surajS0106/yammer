@@ -1,6 +1,7 @@
 // Provider marks for the engine and cleanup pickers, keyed by preset id (lib/presets.ts).
 // Single-colour and drawn in currentColor, so they follow the theme. OpenAI, Anthropic, Groq, xAI
-// and Ollama come from LobeHub's icon set; Sarvam's is its own brand mark from assets.sarvam.ai.
+// and Ollama come from LobeHub's icon set; Sarvam's is its own brand mark from assets.sarvam.ai;
+// ElevenLabs' is its two-bar mark.
 
 import { Plug } from "@phosphor-icons/react";
 import type * as React from "react";
@@ -32,6 +33,11 @@ const marks: Record<string, React.ReactElement> = {
   xai: (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
       <path fillRule="evenodd" clipRule="evenodd" d="M6.469 8.776L16.512 23h-4.464L2.005 8.776H6.47zm-.004 7.9l2.233 3.164L6.467 23H2l4.465-6.324zM22 2.582V23h-3.659V7.764L22 2.582zM22 1l-9.952 14.095-2.233-3.163L17.533 1H22z" />
+    </svg>
+  ),
+  elevenlabs: (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M5 2h4v20H5V2zm10 0h4v20h-4V2z" />
     </svg>
   ),
   ollama: (

@@ -7,7 +7,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type Engine = "local" | "cloud";
 export type Theme = "system" | "light" | "dark";
-export type SttApi = "transcriptions" | "ollama-chat" | "sarvam" | "xai";
+export type SttApi = "transcriptions" | "ollama-chat" | "sarvam" | "xai" | "elevenlabs";
 export type LlmFormat = "openai-chat" | "anthropic-messages";
 
 export interface CloudStt {
@@ -302,7 +302,7 @@ export interface Platform {
 /** `live` is the streaming engine's key for meetings. */
 /** Keys are saved per provider, so one key serves every feature set to it. Mirrors `KEY_NAMES` in voice-core's settings.rs. */
 /** `calendar` is the calendar's secret iCal address, kept like a key. */
-export type SecretName = "openai" | "anthropic" | "groq" | "sarvam" | "xai" | "custom-stt" | "custom-cleanup" | "calendar";
+export type SecretName = "openai" | "anthropic" | "groq" | "sarvam" | "xai" | "elevenlabs" | "custom-stt" | "custom-cleanup" | "calendar";
 
 /** A newer Android release than the one running (`voice_core::releases::AndroidRelease`). */
 export interface AndroidRelease {

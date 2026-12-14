@@ -72,6 +72,19 @@ export const sttPresets: SttPreset[] = [
     models: [{ id: "grok-voice-transcribe-2.0", label: "Grok Voice Transcribe 2.0" }],
   },
   {
+    id: "elevenlabs",
+    label: "ElevenLabs",
+    baseUrl: "https://api.elevenlabs.io/v1",
+    model: "scribe_v2",
+    api: "elevenlabs",
+    needsKey: true,
+    keyUrl: "https://elevenlabs.io/app/settings/api-keys",
+    models: [
+      { id: "scribe_v2", label: "Scribe v2" },
+      { id: "scribe_v1", label: "Scribe v1" },
+    ],
+  },
+  {
     id: "ollama",
     label: "Ollama (local server)",
     baseUrl: "http://localhost:11434/v1",
@@ -200,6 +213,7 @@ export function keyName(preset: string, feature: "stt" | "cleanup"): SecretName 
     case "groq":
     case "sarvam":
     case "xai":
+    case "elevenlabs":
       return preset;
     default:
       return feature === "stt" ? "custom-stt" : "custom-cleanup";
@@ -228,6 +242,7 @@ const providerNames: Record<string, string> = {
   openai: "OpenAI",
   sarvam: "Sarvam",
   xai: "xAI",
+  elevenlabs: "ElevenLabs",
   anthropic: "Anthropic",
   ollama: "Ollama",
 };

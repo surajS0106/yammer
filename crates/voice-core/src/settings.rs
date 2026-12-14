@@ -358,12 +358,14 @@ pub enum SttApi {
     Sarvam,
     /// xAI's `POST {base}/stt` (Grok voice transcription), multipart with a bearer key.
     Xai,
+    /// ElevenLabs' `POST {base}/speech-to-text` (Scribe), multipart keyed by `xi-api-key`.
+    Elevenlabs,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CloudStt {
-    /// Which preset the UI shows ("groq", "openai", "sarvam", "xai", "ollama", "custom"). Informational.
+    /// Which preset the UI shows ("groq", "openai", "sarvam", "xai", "elevenlabs", "ollama", "custom"). Informational.
     pub preset: String,
     pub base_url: String,
     pub model: String,
@@ -508,6 +510,7 @@ pub fn provider_name(preset: &str) -> &'static str {
         "openai" => "OpenAI",
         "sarvam" => "Sarvam",
         "xai" => "xAI",
+        "elevenlabs" => "ElevenLabs",
         "anthropic" => "Anthropic",
         "ollama" => "Ollama",
         _ => "Custom",
@@ -518,7 +521,7 @@ pub fn provider_name(preset: &str) -> &'static str {
 /// OpenAI key serves speech, cleanup and meetings alike. A custom server's key stays with the
 /// feature that points at it, since the speech and cleanup servers are rarely the same.
 /// `calendar` isn't a provider's: it's the calendar's secret iCal address, which works like a password.
-pub const KEY_NAMES: &[&str] = &["openai", "anthropic", "groq", "sarvam", "xai", "custom-stt", "custom-cleanup", "calendar"];
+pub const KEY_NAMES: &[&str] = &["openai", "anthropic", "groq", "sarvam", "xai", "elevenlabs", "custom-stt", "custom-cleanup", "calendar"];
 
 /// The key a provider preset uses: `None` when it needs none (Ollama), `custom` for anything unknown.
 fn key_name(preset: &str, custom: &'static str) -> Option<&'static str> {
@@ -529,6 +532,7 @@ fn key_name(preset: &str, custom: &'static str) -> Option<&'static str> {
         "groq" => Some("groq"),
         "sarvam" => Some("sarvam"),
         "xai" => Some("xai"),
+        "elevenlabs" => Some("elevenlabs"),
         _ => Some(custom),
     }
 }
@@ -713,6 +717,9 @@ mod tests {
         // Custom servers keep their own keys, as do unknown presets.
         assert_eq!(CloudStt { preset: "custom".into(), ..CloudStt::default() }.key_name(), Some("custom-stt"));
         assert_eq!(CloudStt { preset: "xai".into(), ..CloudStt::default() }.key_name(), Some("xai"));
+        assert_eq!(CloudStt { preset: "elevenlabs".into(), ..CloudStt::default() }.key_name(), Some("elevenlabs"));
+        assert_eq!(provider_name("elevenlabs"), "ElevenLabs");
+        assert!(KEY_NAMES.contains(&"elevenlabs"));
         assert_eq!(Cleanup { preset: "mystery".into(), ..Cleanup::default() }.key_name(), Some("custom-cleanup"));
         for name in [stt.key_name(), Cleanup::default().key_name(), LiveEngine::SarvamStreaming.provider()].into_iter().flatten() {
             assert!(KEY_NAMES.contains(&name), "{name}");

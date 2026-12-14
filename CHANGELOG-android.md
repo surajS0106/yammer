@@ -21,6 +21,7 @@ from the desktop app's CHANGELOG.md.
 
 ### New
 
+- ElevenLabs is now a speech engine choice: pick it in Engine, paste your ElevenLabs key, and dictate with its Scribe models.
 - Turn off Live transcript on the Meetings page, or in its settings, to just get notes when a meeting ends: your speech engine writes it down in the background, which usually costs less than streaming, and the transcript is still kept.
 
 ## 0.11.0 — 2026-11-16

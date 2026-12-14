@@ -1,8 +1,8 @@
 //! Cloud speech-to-text (ported from sush-core). Audio goes in as a WAV file
-//! and plain text comes out, over one of four wire formats:
+//! and plain text comes out, over one of five wire formats:
 //! `/audio/transcriptions` (OpenAI, Groq, Azure: whisper and gpt-4o-transcribe
-//! models), Sarvam AI's `/speech-to-text`, xAI's `/stt`, or Ollama's native chat with an
-//! audio-capable model.
+//! models), Sarvam AI's `/speech-to-text`, xAI's `/stt`, ElevenLabs' `/speech-to-text`,
+//! or Ollama's native chat with an audio-capable model.
 
 use std::time::Duration;
 
@@ -82,6 +82,25 @@ pub async fn transcribe(cfg: &CloudStt, key: Option<&str>, http: &reqwest::Clien
             }
             let resp = req.send().await.map_err(Error::sending("xAI"))?;
             parse_transcription(&check_status("xAI", resp).await?.json().await?)?
+        }
+        SttApi::Elevenlabs => {
+            let file = reqwest::multipart::Part::bytes(audio::encode_wav(samples)).file_name("audio.wav").mime_str("audio/wav")?;
+            // Scribe otherwise writes sounds like "(laughter)" into the text, which a dictation shouldn't paste.
+            let mut form = reqwest::multipart::Form::new().text("model_id", cfg.model.trim().to_string()).text("tag_audio_events", "false");
+            if let Some(lang) = opts.language {
+                form = form.text("language_code", lang.to_string());
+            }
+            // Same limits as xAI's: at most 100 terms of at most 50 characters, one field each.
+            for term in xai_keyterms(opts.vocabulary) {
+                form = form.text("keyterms", term.to_string());
+            }
+            form = form.part("file", file);
+            let mut req = http.post(format!("{base}/speech-to-text")).multipart(form).timeout(Duration::from_secs(120));
+            if let Some(key) = key {
+                req = req.header("xi-api-key", key);
+            }
+            let resp = req.send().await.map_err(Error::sending("ElevenLabs"))?;
+            parse_transcription(&check_status("ElevenLabs", resp).await?.json().await?)?
         }
         SttApi::OllamaChat => {
             let audio = base64::engine::general_purpose::STANDARD.encode(audio::encode_wav(samples));
@@ -224,6 +243,11 @@ mod tests {
     fn parses_responses() {
         assert_eq!(parse_transcription(&json!({"text": "hi there"})).unwrap(), "hi there");
         assert!(parse_transcription(&json!({"error": "x"})).is_err());
+        // ElevenLabs' Scribe answers with the transcript in `text`, beside its words.
+        assert_eq!(
+            parse_transcription(&json!({"language_code": "en", "language_probability": 0.98, "text": "Hello world.", "words": []})).unwrap(),
+            "Hello world."
+        );
         assert_eq!(parse_sarvam(&json!({"request_id": "r", "transcript": "namaste", "language_code": "hi-IN"})).unwrap(), "namaste");
         assert!(parse_sarvam(&json!({"text": "x"})).is_err());
         assert_eq!(parse_ollama(&json!({"message": {"role": "assistant", "content": "hello"}})).unwrap(), "hello");

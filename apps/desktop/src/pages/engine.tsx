@@ -120,6 +120,7 @@ function CloudProvider() {
                 { value: "ollama-chat", label: "Ollama chat (audio model)" },
                 { value: "sarvam", label: "Sarvam /speech-to-text" },
                 { value: "xai", label: "xAI /stt" },
+                { value: "elevenlabs", label: "ElevenLabs /speech-to-text" },
               ]}
             />
           </Row>

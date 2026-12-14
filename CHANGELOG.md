@@ -15,6 +15,12 @@ release's section as the GitHub release notes (which "Upgrade now" shows too).
   stops if that heading is missing. The app never shows Unreleased.
 -->
 
+## Unreleased
+
+### New
+
+- ElevenLabs is now a speech engine choice: pick it in Engine, paste your ElevenLabs key, and dictate with its Scribe models.
+
 ## 0.11.1 — 2026-12-11
 
 ### New

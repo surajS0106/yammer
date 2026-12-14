@@ -37,6 +37,7 @@ const providerBlurbs: Record<string, string> = {
   openai: "Pay as you go.",
   sarvam: "Built for Indian languages.",
   xai: "Grok’s speech model, pay as you go.",
+  elevenlabs: "Scribe, accurate in 90+ languages.",
   ollama: "Your own Ollama server, no key needed.",
   custom: "Any OpenAI-compatible speech-to-text API.",
 };
